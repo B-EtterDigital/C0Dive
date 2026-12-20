@@ -1713,19 +1713,20 @@ async fn initial_memory_snapshot_is_not_read_again_on_reopen() {
         return;
     };
     let root = std::path::PathBuf::from(home).join(".config/deskdive");
-    let mut ctx = live_context("cached");
-    ctx.memory.enabled = true;
-    let store = deskdive::config::MemoryStore::new(&root, &ctx.memory.profile).unwrap();
+    let store = deskdive::config::MemoryStore::new(&root, &Default::default()).unwrap();
     store
         .replace(store.load().unwrap().revision, "pinned preference")
         .unwrap();
     let (listener, brain) = adapter().await;
     for generation in 1..=3 {
+        // Keep fixture I/O and previous connections outside this generation's deadline.
+        let mut ctx = live_context("cached");
+        ctx.memory.enabled = true;
         ctx.generation_id = generation;
         if generation == 3 {
             ctx.execution_mode = deskdive::control::ExecutionMode::Guide;
         }
-        let mut events = brain.open(ctx.clone(), futures::stream::pending().boxed());
+        let mut events = brain.open(ctx, futures::stream::pending().boxed());
         let ((mut ws, setup), event) = tokio::join!(live_setup(&listener), events.next());
         assert!(matches!(event, Some(Ok(BrainEvent::EpochStarted { .. }))));
         assert!(
