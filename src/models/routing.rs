@@ -698,7 +698,7 @@ fn assemble_bundle(
                 .routed(billing, blocks),
         ),
         Some(WireProtocol::GeminiLive) => Arc::new(
-            brain::gemini_live::Live::with_motor(&brain_profile, key, motor_mode)?
+            brain::gemini_live::Live::with_motor(&brain_profile, key, motor_mode, vision)?
                 .routed(billing, blocks),
         ),
         Some(WireProtocol::GeminiHttp) => Arc::new(

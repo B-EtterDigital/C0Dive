@@ -102,7 +102,7 @@ These preferences can be changed persistently in `deskdive ui` (`4 System`) or b
   - `enabled`: `false` by default; `interval_ms` (default `2000`), `allow_remote` (`false`), optional `max_calls`, optional `condition`.
 - `[control.speech_eot]` (optional external HTTP end-of-turn sidecar):
   - `enabled`: `false` by default; optional `endpoint`, `timeout_ms`, and `threshold` (`0.0` to `1.0`).
-- Per-provider `[providers.<name>]` fields: optional `timeout_secs` (must be `>= 1`) and `vision_max_edge`.
+- Per-provider `[providers.<name>]` fields: optional `timeout_secs` (must be `>= 1`), `vision_max_edge` and `vision_detail` (`auto`, `low`, `high` or `original`; Gemini Live maps `low`/`high` to `mediaResolution`, which trades image tokens for detail).
 
 ## Network proxies
 

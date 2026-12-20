@@ -94,7 +94,7 @@ pub fn build_with_vision(
     }
     if profile.adapter == "gemini-live" {
         return Ok(Arc::new(gemini_live::Live::with_motor(
-            profile, api_key, motor,
+            profile, api_key, motor, vision,
         )?));
     }
     if profile.adapter == "gemini-http" {
