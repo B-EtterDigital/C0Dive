@@ -4,7 +4,7 @@ use std::future::Future;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    desktop::Primitive,
+    desktop::{FocusMatch, Primitive, focus::pick_focus_window},
     models::{Check, Ctx, Decider, Motor, MotorGoal, OsPredicate, Verify, motor::telemetry},
     overlay::{
         ConfirmPreview, HudContext, HudPresentation, PillState, ReviewPrompt, Scene,
@@ -529,8 +529,8 @@ impl Work {
                     "focus_window" => {
                         native::validate_focus_target(&target)?;
                         if let Some(candidates) = self.wait(self.desktop.list_windows()).await? {
-                            match crate::desktop::focus::pick_focus_window(&candidates, &target) {
-                                crate::desktop::FocusMatch::Unique(chosen) => {
+                            match pick_focus_window(&candidates, &target) {
+                                FocusMatch::Unique(chosen) => {
                                     if let Some(confirmed) = self
                                         .confirm_already_focused(
                                             &mut before,
@@ -550,7 +550,14 @@ impl Work {
                                     let activated = self
                                         .wait(self.desktop.focus_window_by_id(&chosen.id))
                                         .await?;
-                                    if !activated {
+                                    // A unique ID or app can still have a shared title.
+                                    // Never retry by title if it loses that distinction.
+                                    if !activated
+                                        && matches!(
+                                            pick_focus_window(&candidates, &chosen.title),
+                                            FocusMatch::Unique(window) if window.id == chosen.id
+                                        )
+                                    {
                                         // The exact-ID check below reports the real
                                         // outcome, so a fallback that exits non-zero
                                         // (AppActivate sometimes does after it has
@@ -569,12 +576,12 @@ impl Work {
                                     }
                                     resolved_window_id = Some(chosen.id.clone());
                                 }
-                                crate::desktop::FocusMatch::Ambiguous(matches) => {
+                                FocusMatch::Ambiguous(matches) => {
                                     return Ok(ResultMsg::Failed(
                                         crate::desktop::focus::format_ambiguous(&target, &matches),
                                     ));
                                 }
-                                crate::desktop::FocusMatch::None => {
+                                FocusMatch::None => {
                                     return Err(DesktopError::Backend(format!(
                                         "focus_window failed: no window matches \"{target}\""
                                     ))

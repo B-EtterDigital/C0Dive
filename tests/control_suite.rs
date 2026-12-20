@@ -6384,6 +6384,7 @@ async fn noop_overlay_refusal_does_not_leave_stale_review_observation() {
 struct FocusDesktopWrapper {
     inner: Arc<FakeDesktop>,
     focused_ids: Mutex<Vec<String>>,
+    refuse_activation: bool,
     /// When set, `focus_window_by_id` switches active_window to this value instead of the requested candidate.
     post_focus_override: Mutex<Option<WindowInfo>>,
     /// When set, `list_windows` returns this operational error instead of delegating.
@@ -6397,6 +6398,7 @@ impl FocusDesktopWrapper {
         Self {
             inner,
             focused_ids: Mutex::new(Vec::new()),
+            refuse_activation: false,
             post_focus_override: Mutex::new(None),
             list_error: Mutex::new(None),
             on_list_windows_active: Mutex::new(None),
@@ -6444,6 +6446,9 @@ impl DesktopBackend for FocusDesktopWrapper {
         let id = id.to_owned();
         Box::pin(async move {
             self.focused_ids.lock().unwrap().push(id.clone());
+            if self.refuse_activation {
+                return Ok(false);
+            }
             if let Some(overridden) = self.post_focus_override.lock().unwrap().clone() {
                 self.inner.set_active_window(Some(overridden));
                 return Ok(true);
@@ -6451,6 +6456,51 @@ impl DesktopBackend for FocusDesktopWrapper {
             self.inner.focus_window_by_id(&id).await
         })
     }
+}
+
+#[tokio::test]
+async fn focus_window_does_not_retry_a_refused_id_with_an_ambiguous_title() {
+    let io = Arc::new(Recorder::default());
+    let fake = Arc::new(FakeDesktop::new());
+    // A leading dash makes accidental subprocess dispatch fail deterministically
+    // in the CLI argument validator without launching a real window manager.
+    let title = "- Untitled";
+    fake.set_windows(Some(
+        ["0x10", "0x20"]
+            .map(|id| FocusCandidate {
+                id: id.into(),
+                title: title.into(),
+                app: None,
+                class: None,
+            })
+            .into(),
+    ));
+    fake.set_active_window(Some(WindowInfo {
+        id: "0x10".into(),
+        title: title.into(),
+        app: None,
+        editable: None,
+        bounds: None,
+    }));
+    let mut desktop = FocusDesktopWrapper::new(fake);
+    desktop.refuse_activation = true;
+    let desktop = Arc::new(desktop);
+    let control = io.start_with(desktop.clone(), io.io.clone()).await;
+
+    let result = submit(&control, semantic("focus_window", "0x20"))
+        .await
+        .unwrap();
+    assert_eq!(*desktop.focused_ids.lock().unwrap(), ["0x20"]);
+    assert!(
+        matches!(
+            result,
+            ResultMsg::Verified(Evidence {
+                verdict: Verdict::Contradicted { .. },
+                ..
+            })
+        ),
+        "{result:?}"
+    );
 }
 
 #[tokio::test]
