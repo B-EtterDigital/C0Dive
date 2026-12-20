@@ -101,6 +101,40 @@ fn mcp_config_preserves_arguments_and_never_opens_the_host() {
 }
 
 #[test]
+fn printed_mcp_config_preserves_explicit_hud_overrides() {
+    use clap::Parser;
+    use deskdive::{
+        cli::Cli,
+        config::{HudAnchor, HudStyle},
+        i18n::Locale,
+    };
+
+    let output = Command::new(BIN)
+        .args(["--locale", "zh-CN", "--hud-anchor", "bottom-right", "mcp"])
+        .args(["--hud-style", "tray-only", "--skin=-my-skin"])
+        .args(["--hud-scale", "1.25", "--print-config"])
+        .env_remove("DESKDIVE_SESSION")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let config: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let command: Vec<String> =
+        serde_json::from_value(config["mcp"]["servers"]["deskdive"]["command"].clone()).unwrap();
+
+    // Parse the generated argv just as the host will, including a dash-prefixed skin ID.
+    let cli = Cli::try_parse_from(command).unwrap();
+    assert_eq!(cli.locale, Some(Locale::ZhCn));
+    assert_eq!(cli.hud_anchor, Some(HudAnchor::BottomRight));
+    assert_eq!(cli.hud_style, Some(HudStyle::TrayOnly));
+    assert_eq!(cli.skin.unwrap().as_str(), "-my-skin");
+    assert_eq!(cli.hud_scale, Some(1.25));
+}
+
+#[test]
 fn printed_mcp_config_keeps_the_hud_top_offset() {
     let dir = tempfile::tempdir().unwrap();
     let output = Command::new(BIN)

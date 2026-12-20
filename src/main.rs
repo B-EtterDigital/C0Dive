@@ -394,14 +394,37 @@ fn read_daemon_logs() -> io::Result<Vec<String>> {
     Ok(lines.into_iter().collect())
 }
 
+// Forward only CLI overrides. The process that owns the HUD reads its own
+// config and detects its own locale when the user omitted an option.
+fn hud_override_args(cli: &Cli) -> Vec<String> {
+    let mut args = Vec::new();
+    if let Some(locale) = cli.locale {
+        args.extend(["--locale".into(), locale.tag().into()]);
+    }
+    for (flag, value) in [
+        ("--hud-anchor", serde_json::to_value(cli.hud_anchor)),
+        ("--hud-style", serde_json::to_value(cli.hud_style)),
+    ] {
+        if let Ok(serde_json::Value::String(value)) = value {
+            args.extend([flag.into(), value]);
+        }
+    }
+    if let Some(skin) = &cli.skin {
+        // Skin IDs can start with a dash. Keep the value attached to its flag.
+        args.push(format!("--skin={}", skin.as_str()));
+    }
+    if cli.hud_top_offset != overlay::DEFAULT_TOP_OFFSET {
+        args.extend(["--hud-top-offset".into(), cli.hud_top_offset.to_string()]);
+    }
+    if let Some(scale) = cli.hud_scale {
+        args.extend(["--hud-scale".into(), scale.to_string()]);
+    }
+    args
+}
+
 struct LocalDaemonProcess {
     config: Option<PathBuf>,
-    locale: Option<deskdive::i18n::Locale>,
-    hud_anchor: Option<deskdive::config::HudAnchor>,
-    hud_style: Option<deskdive::config::HudStyle>,
-    skin: Option<deskdive::config::SkinId>,
-    hud_top_offset: u32,
-    hud_scale: Option<f32>,
+    hud_args: Vec<String>,
     #[cfg(target_os = "linux")]
     session: Option<deskdive::session::Session>,
     hud: overlay::HudOptions,
@@ -413,12 +436,7 @@ impl LocalDaemonProcess {
     fn from_cli(cli: &Cli, app: AppConfig, config_path: PathBuf) -> Self {
         Self {
             config: cli.config.clone(),
-            locale: cli.locale,
-            hud_anchor: cli.hud_anchor,
-            hud_style: cli.hud_style,
-            skin: cli.skin.clone(),
-            hud_top_offset: cli.hud_top_offset,
-            hud_scale: cli.hud_scale,
+            hud_args: hud_override_args(cli),
             #[cfg(target_os = "linux")]
             session: cli.session,
             hud: cli.hud_options(&app),
@@ -488,30 +506,7 @@ impl DaemonProcess for LocalDaemonProcess {
         if let Some(cfg) = &self.config {
             cmd.args(["--config"]).arg(cfg);
         }
-        if let Some(locale) = self.locale {
-            cmd.args(["--locale", locale.tag()]);
-        }
-        if let Some(anchor) = self.hud_anchor
-            && let Ok(v) = serde_json::to_value(anchor)
-            && let Some(s) = v.as_str()
-        {
-            cmd.args(["--hud-anchor", s]);
-        }
-        if let Some(style) = self.hud_style
-            && let Ok(v) = serde_json::to_value(style)
-            && let Some(s) = v.as_str()
-        {
-            cmd.args(["--hud-style", s]);
-        }
-        if let Some(skin) = &self.skin {
-            cmd.args(["--skin", skin.as_str()]);
-        }
-        if self.hud_top_offset != overlay::DEFAULT_TOP_OFFSET {
-            cmd.args(["--hud-top-offset", &self.hud_top_offset.to_string()]);
-        }
-        if let Some(scale) = self.hud_scale {
-            cmd.args(["--hud-scale", &scale.to_string()]);
-        }
+        cmd.args(&self.hud_args);
         #[cfg(target_os = "linux")]
         if let Some(session) = self.session {
             cmd.args(["--session", session.id()]);
@@ -1198,21 +1193,10 @@ fn dispatch(mut cli: Cli) -> Result<(), Error> {
         {
             command.extend([PathBuf::from("--session"), PathBuf::from(session.id())]);
         }
-        if let Some(file) = cli.config {
+        if let Some(file) = &cli.config {
             command.extend([PathBuf::from("--config"), std::path::absolute(file)?]);
         }
-        if cli.hud_top_offset != overlay::DEFAULT_TOP_OFFSET {
-            command.extend([
-                PathBuf::from("--hud-top-offset"),
-                PathBuf::from(cli.hud_top_offset.to_string()),
-            ]);
-        }
-        if let Some(scale) = cli.hud_scale {
-            command.extend([
-                PathBuf::from("--hud-scale"),
-                PathBuf::from(scale.to_string()),
-            ]);
-        }
+        command.extend(hud_override_args(&cli).into_iter().map(PathBuf::from));
         let config = serde_json::json!({"mcp":{"servers":{"deskdive":{
             "type":"local", "command":serde_json::to_value(command)?
         }}}});
