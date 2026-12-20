@@ -182,27 +182,29 @@ async fn executable(command: &mut Command) -> bool {
 async fn worker(report: &mut Report, name: &str, minor: u8, modules: &str) {
     let directory = format!("engine/{name}/.venv");
     // Installed binaries must never probe paths on the build machine.
-    let python = Path::new(&directory).join(if cfg!(windows) {
-        "Scripts/python.exe"
+    let python = if cfg!(windows) {
+        // cmd treats a forward slash in the executable name as a switch.
+        Path::new(&directory.replace('/', "\\")).join(r"Scripts\python.exe")
     } else {
-        "bin/python"
-    });
+        Path::new(&directory).join("bin/python")
+    };
     // Do not import CUDA or load weights in the diagnostic process.
     let check = format!(
         "import sys, importlib.util as u; sys.exit(0 if sys.version_info[:2] == (3,{minor}) and all(u.find_spec(m) for m in '{modules}'.split()) else 1)"
     );
     let ok = executable(Command::new(&python).args(["-I", "-c", &check])).await;
-    let setup = if python.exists() {
-        String::new()
-    } else if cfg!(windows) {
-        format!("py -3.{minor} -m venv {directory} && ")
-    } else {
-        format!("python3.{minor} -m venv {directory} && ")
-    };
-    let fix = format!(
-        "{setup}{} -m pip install -r engine/{name}/requirements.txt",
+    let install = format!(
+        "{} -m pip install -r engine/{name}/requirements.txt",
         python.display()
     );
+    let fix = if python.exists() {
+        install
+    } else if cfg!(windows) {
+        // Let cmd handle && even when pasted into Windows PowerShell 5.1.
+        format!(r#"cmd.exe /d /c "py -3.{minor} -m venv {directory} && {install}""#)
+    } else {
+        format!("python3.{minor} -m venv {directory} && {install}")
+    };
     report.check(
         directory,
         ok,
@@ -825,6 +827,21 @@ pub async fn run(
 #[cfg(test)]
 mod tests {
     use super::{DISPLAY_FIX, desktop_error_fix};
+
+    #[tokio::test]
+    async fn missing_worker_only_installs_after_venv_creation() {
+        let mut report = super::Report::default();
+        super::worker(&mut report, "missing-worker", 13, "torch").await;
+        let fix = report.0[0].fix.as_deref().unwrap();
+        let expected = if cfg!(windows) {
+            "cmd.exe /d /c \"py -3.13 -m venv engine/missing-worker/.venv && \
+             engine\\missing-worker\\.venv\\Scripts\\python.exe -m pip install -r engine/missing-worker/requirements.txt\""
+        } else {
+            "python3.13 -m venv engine/missing-worker/.venv && \
+             engine/missing-worker/.venv/bin/python -m pip install -r engine/missing-worker/requirements.txt"
+        };
+        assert_eq!(fix, expected);
+    }
 
     #[test]
     fn gnome_masked_root_error_avoids_xvfb_suggestion() {
