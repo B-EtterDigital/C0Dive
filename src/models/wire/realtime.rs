@@ -143,6 +143,7 @@ impl InteractiveWire for OpenAiRealtime {
         socket: &'a mut Socket,
         prefix: &'a EpochSnapshot,
         tools: Option<Vec<Value>>,
+        base: Option<&'a str>,
     ) -> BoxFuture<'a, Result<(), ModelError>> {
         Box::pin(async move {
             if let Some(model) = &self.transcription {
@@ -162,7 +163,7 @@ impl InteractiveWire for OpenAiRealtime {
                 }
                 return Ok(());
             }
-            let session = instructions(tools.unwrap_or_default(), prefix, false);
+            let session = instructions(tools.unwrap_or_default(), prefix, false, base);
             configure(socket, session).await
         })
     }
@@ -247,11 +248,12 @@ pub(in crate::models) fn instructions(
     mut tools: Vec<Value>,
     prefix: &EpochSnapshot,
     stable: bool,
+    base: Option<&str>,
 ) -> Value {
     for tool in &mut tools {
         tool["type"] = json!("function");
     }
-    json!({"tools":tools, "instructions":instruction_parts(prefix,stable).join("\n")})
+    json!({"tools":tools, "instructions":instruction_parts(prefix,stable,base).join("\n")})
 }
 
 fn item(data: Value) -> Value {
@@ -383,4 +385,51 @@ pub(in crate::models) fn decode(
         _ => return Ok(Vec::new()),
     };
     Ok(vec![event])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        control::ExecutionMode,
+        models::{
+            brain::{MotorMode, base_instructions},
+            exchange::interactive::tests::snapshot_with_memory,
+        },
+    };
+
+    #[test]
+    fn session_instructions_follow_motor_mode_and_session_kind() {
+        let prefix = snapshot_with_memory();
+        for (motor, targeting) in [
+            (MotorMode::Direct, "normalized coordinates"),
+            (MotorMode::Grounded, "query only"),
+        ] {
+            for mode in [
+                ExecutionMode::Standard,
+                ExecutionMode::DryRun,
+                ExecutionMode::Guide,
+            ] {
+                let base = base_instructions(motor, mode, true);
+                let session =
+                    instructions(vec![json!({"name":"click"})], &prefix, true, Some(&base));
+                let text = session["instructions"].as_str().unwrap();
+                assert!(
+                    text.starts_with(&base) && text.contains(targeting),
+                    "{motor:?} {mode:?}"
+                );
+                assert_eq!(session["tools"][0]["type"], "function");
+            }
+        }
+        let conversation = base_instructions(MotorMode::Direct, ExecutionMode::Standard, false);
+        let session = instructions(Vec::new(), &prefix, false, Some(&conversation));
+        assert!(
+            session["instructions"]
+                .as_str()
+                .unwrap()
+                .starts_with(&conversation)
+        );
+        let speech = instructions(Vec::new(), &prefix, false, None);
+        assert_eq!(speech["instructions"], "");
+    }
 }

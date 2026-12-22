@@ -21,7 +21,7 @@ use crate::{
         Brain, BrainEvent, BrainInput, Ctx, Input, ModelError, Output, Pcm, Speech, SpeechEvent,
         TurnAuthority,
         brain::{
-            EpochRotation, MotorMode, PromptEpoch, Usage, UsageMeter,
+            self, EpochRotation, MotorMode, PromptEpoch, Usage, UsageMeter,
             echo::EchoGate,
             history::{self, EpochId, EpochRotationReason, SessionMemory, StagedTurn},
             media, tools,
@@ -118,6 +118,7 @@ pub(in crate::models) trait InteractiveWire: Send + Sync {
         socket: &'a mut Socket,
         prefix: &'a EpochSnapshot,
         tools: Option<Vec<Value>>,
+        base: Option<&'a str>,
     ) -> BoxFuture<'a, Result<(), ModelError>>;
     fn audio_policy(&self) -> AudioPolicy;
     fn encode(&mut self, message: Outbound<'_>) -> Frames;
@@ -185,14 +186,18 @@ async fn initial_snapshot(ctx: &Ctx) -> Result<EpochSnapshot, ModelError> {
     })
 }
 
+/// The session instructions: `base` first so a stable prefix stays cacheable,
+/// then anchors, summary and memory. Without `base` (a transcription-only
+/// Speech session) there are none, not even memory.
 pub(in crate::models) fn instruction_parts(
     prefix: &EpochSnapshot,
     split_summary: bool,
+    base: Option<&str>,
 ) -> Vec<String> {
-    let mut lines = Vec::new();
-    if prefix.execution_mode == ExecutionMode::Guide {
-        lines.push("Guide the user with observations and annotations only.".to_owned());
-    }
+    let Some(base) = base else {
+        return Vec::new();
+    };
+    let mut lines = vec![base.to_owned()];
     for (kind, text) in prefix.anchors.entries() {
         lines.push(format!("{kind:?}: {text}"));
     }
@@ -209,10 +214,7 @@ pub(in crate::models) fn instruction_parts(
     }
     // An opt-in stable prefix keeps the fixed instructions and reference
     // data in the same first part as the conversation summary grows.
-    let mut parts = Vec::new();
-    if !lines.is_empty() {
-        parts.push(lines.join("\n"));
-    }
+    let mut parts = vec![lines.join("\n")];
     parts.extend(summary);
     parts
 }
@@ -285,7 +287,12 @@ impl Live {
         let wire = (self.wire)();
         let tools =
             brain.then(|| declarations(self.motor, prefix.execution_mode, self.blocks, self.still));
-        wire.setup(&mut socket, prefix, tools).await?;
+        // Live Brains always declare tools today; the tool-less wording in
+        // `base_instructions` is for conversational Brains without them.
+        let base = brain
+            .then(|| brain::base_instructions(self.motor, prefix.execution_mode, tools.is_some()));
+        wire.setup(&mut socket, prefix, tools, base.as_deref())
+            .await?;
         Ok(Connection {
             socket,
             wire,
@@ -1652,5 +1659,40 @@ impl Session {
             events.emit(SpeechEvent::SpeechEnded).await?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+pub(in crate::models) mod tests {
+    use super::*;
+    use crate::config::{MemoryProfileId, MemoryRevision, MemorySnapshot};
+
+    /// A Standard snapshot with a summary and reference memory.
+    pub(in crate::models) fn snapshot_with_memory() -> EpochSnapshot {
+        EpochSnapshot {
+            execution_mode: ExecutionMode::Standard,
+            anchors: Default::default(),
+            summary: "earlier turn".into(),
+            memory: Some(MemorySnapshot {
+                profile: MemoryProfileId::default(),
+                revision: MemoryRevision(1),
+                text: "remember this".into(),
+            }),
+        }
+    }
+
+    #[test]
+    fn base_instructions_come_first_and_speech_gets_none() {
+        let prefix = snapshot_with_memory();
+        for split in [false, true] {
+            let parts = instruction_parts(&prefix, split, Some("BASE"));
+            assert!(parts[0].starts_with("BASE\n"), "{split}");
+            assert!(parts[0].contains("remember this"), "{split}");
+            // A stable prefix keeps the growing summary out of the first part.
+            assert_eq!(parts[0].contains("earlier turn"), !split);
+            assert_eq!(parts.len(), if split { 2 } else { 1 });
+        }
+        assert!(instruction_parts(&prefix, false, None).is_empty());
+        assert!(instruction_parts(&prefix, true, None).is_empty());
     }
 }

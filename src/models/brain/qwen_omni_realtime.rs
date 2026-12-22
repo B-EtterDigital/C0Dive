@@ -104,6 +104,7 @@ impl InteractiveWire for DashScopeRealtime {
         socket: &'a mut Socket,
         prefix: &'a EpochSnapshot,
         tools: Option<Vec<Value>>,
+        base: Option<&'a str>,
     ) -> BoxFuture<'a, Result<(), ModelError>> {
         Box::pin(async move {
             // Keep the stable reference prefix ahead of the rolling summary.
@@ -112,7 +113,8 @@ impl InteractiveWire for DashScopeRealtime {
                 .cache
                 .cache_prompt
                 .unwrap_or(self.cache.prompt_cache_key.is_some() || self.cache.id_slot.is_some());
-            let mut session = realtime::instructions(tools.unwrap_or_default(), prefix, stable);
+            let mut session =
+                realtime::instructions(tools.unwrap_or_default(), prefix, stable, base);
             session["input_audio_format"] = json!("pcm16");
             session["output_audio_format"] = json!("pcm16");
             if self.custom {

@@ -119,29 +119,44 @@ fn gemini_declarations(mut tools: Vec<Value>) -> Vec<Value> {
     tools
 }
 
+impl GeminiLive {
+    /// The BidiGenerateContent setup. Instructions and tools are independent:
+    /// a conversational Brain gets instructions without tools, and a
+    /// transcription-only session (`base` is `None`) gets neither.
+    fn setup_message(
+        &self,
+        prefix: &EpochSnapshot,
+        tools: Option<Vec<Value>>,
+        base: Option<&str>,
+    ) -> Value {
+        let mut setup = json!({
+            "model":self.model, "generationConfig":self.generation_config(),
+            "inputAudioTranscription":{}, "outputAudioTranscription":{}
+        });
+        let parts: Vec<_> = instruction_parts(prefix, self.stable_prefix, base)
+            .into_iter()
+            .map(|text| json!({"text":text}))
+            .collect();
+        if !parts.is_empty() {
+            setup["systemInstruction"] = json!({"parts":parts});
+        }
+        if let Some(tools) = tools {
+            setup["tools"] = json!([{"functionDeclarations":gemini_declarations(tools)}]);
+        }
+        json!({"setup":setup})
+    }
+}
+
 impl InteractiveWire for GeminiLive {
     fn setup<'a>(
         &'a self,
         socket: &'a mut Socket,
         prefix: &'a EpochSnapshot,
         tools: Option<Vec<Value>>,
+        base: Option<&'a str>,
     ) -> BoxFuture<'a, Result<(), ModelError>> {
         Box::pin(async move {
-            let mut setup = json!({
-                "model":self.model, "generationConfig":self.generation_config(),
-                "inputAudioTranscription":{}, "outputAudioTranscription":{}
-            });
-            if let Some(tools) = tools {
-                let parts: Vec<_> = instruction_parts(prefix, self.stable_prefix)
-                    .into_iter()
-                    .map(|text| json!({"text":text}))
-                    .collect();
-                if !parts.is_empty() {
-                    setup["systemInstruction"] = json!({"parts":parts});
-                }
-                setup["tools"] = json!([{"functionDeclarations":gemini_declarations(tools)}]);
-            }
-            send(socket, json!({"setup":setup})).await?;
+            send(socket, self.setup_message(prefix, tools, base)).await?;
             let ack = receive(socket).await?.ok_or_else(invalid_response)?;
             if !ack["setupComplete"].is_object() {
                 return Err(ModelError::Protocol("Expected Gemini setupComplete".into()));
@@ -430,6 +445,47 @@ mod tests {
             }
             _ => panic!("expected tool call event"),
         }
+    }
+
+    #[test]
+    fn setup_sends_instructions_by_session_kind_and_mode() {
+        use crate::models::brain::{MotorMode, base_instructions};
+        let wire = GeminiLive {
+            model: "models/gemini-4-live".into(),
+            stable_prefix: true,
+            media_resolution: None,
+        };
+        let prefix = crate::models::exchange::interactive::tests::snapshot_with_memory();
+        let instructions = |setup: &Value| {
+            setup["setup"]["systemInstruction"]["parts"][0]["text"]
+                .as_str()
+                .map(str::to_owned)
+        };
+        for motor in [MotorMode::Direct, MotorMode::Grounded] {
+            for mode in [
+                ExecutionMode::Standard,
+                ExecutionMode::StepConfirm,
+                ExecutionMode::DryRun,
+                ExecutionMode::Guide,
+            ] {
+                let base = base_instructions(motor, mode, true);
+                let setup =
+                    wire.setup_message(&prefix, Some(vec![json!({"name":"click"})]), Some(&base));
+                let text = instructions(&setup).unwrap();
+                assert!(text.starts_with(&base), "{motor:?} {mode:?}");
+                assert!(text.contains("Reference data only"), "{motor:?} {mode:?}");
+                assert!(setup["setup"]["tools"].is_array());
+            }
+        }
+        // A conversational Brain without tools still gets instructions.
+        let base = base_instructions(MotorMode::Direct, ExecutionMode::Standard, false);
+        let setup = wire.setup_message(&prefix, None, Some(&base));
+        assert!(instructions(&setup).unwrap().starts_with(&base));
+        assert!(setup["setup"].get("tools").is_none());
+        // A transcription-only session gets no instructions and no memory.
+        let setup = wire.setup_message(&prefix, None, None);
+        assert!(setup["setup"].get("systemInstruction").is_none());
+        assert!(!setup.to_string().contains("remember this"));
     }
 
     #[test]
