@@ -41,6 +41,7 @@ Windows PowerShell and editors frequently write JSON config files starting with 
 DeskDive enforces private file and directory permissions directly through Win32 security descriptor APIs without spawning PowerShell:
 
 - New directories use a protected `OICI` user-only DACL (`O:{user}D:P(A;OICI;GA;;;{user})`), while new files use a protected non-inheritable user-only DACL (`O:{user}D:P(A;;GA;;;{user})`).
+- The daemon named pipe uses the same current-user-only DACL without granting `ALL APPLICATION PACKAGES`, so sandboxed AppContainer clients receive Win32 error `5` (`ERROR_ACCESS_DENIED`). CLI commands report transport `PermissionDenied` as `permission_denied` with exit code `5` (`blocked`) rather than `unavailable` (`4`); run `deskdive mcp` and daemon CLI commands in the regular Medium-integrity user session outside AppContainer sandboxes.
 - Credential files remain strict (`TokenUser`-only protected DACL, single link, no reparse point).
 - Existing logs, telemetry ledgers, and memory files created by earlier releases with inherited DACLs upgrade cleanly in place on opt-in open, including populated legacy directories (preserving child access via `OICI` propagation) and elevated Administrator tokens whose default object owner is `TokenOwner` (migrated to `TokenUser` only after checking identity, link count, reparse status, and absence of explicit non-user allow ACEs). Already `TokenUser`-owned files and directories upgrade without requesting `WRITE_OWNER`.
 
