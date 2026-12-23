@@ -91,6 +91,25 @@ Under `[control]`:
 - `wayland_monitor`: `false` by default. Enables opt-in read-only evdev monitoring for physical interruption tracking on Linux Wayland.
 - `wayland_restore_token`: `false` by default. Permits storing only the ScreenCast selection token privately so repeated Wayland captures can reuse the chosen screen. Grants no input or approval rights.
 
+### Voice capture timing and wake words
+
+Under `[control]`, optional voice settings govern local speech segmentation and wake-word gating:
+
+- `wake_enabled`: `false` by default. When `true`, spoken commands must start with one of `wake_words` before being forwarded to the Brain, and raw audio passthrough to audio-capable Brains is disabled.
+- `wake_words`: `[]` by default. Required and must be non-empty when `wake_enabled = true`; entries cannot be blank or contain literal credentials.
+- `early_asr_ms`: `250` by default (milliseconds; must be `<= min_silence_ms`). Pause threshold at which a controlled HTTP transcriber (`openai-transcribe`) may send an early preview before the utterance commits.
+- `min_silence_ms`: `600` by default (milliseconds; must be `>= early_asr_ms`). Trailing silence required to commit an utterance on a controlled HTTP transcriber. When `[control.speech_eot]` predicts an incomplete turn, the silence window can extend up to `2 * min_silence_ms`.
+- `min_speech_ms`: `100` by default (milliseconds; must be `>= 1`). Minimum voiced duration required before starting an utterance, filtering brief isolated noise bursts.
+
+**Wake-word matching rules:**
+- Matching checks the start of the transcript after trimming leading whitespace, case-insensitively for ASCII wake words.
+- ASCII wake words require a boundary after the word (end of text, whitespace, or `,`, `:`, `，`, `：`, `!`, `！`) so `"Dive"` does not match `"Diver"`. Non-ASCII wake words match as a direct prefix without requiring a space.
+- If multiple entries match, the longest wake word wins and the matched prefix plus trailing separators are stripped before execution. Spoken `stop` / `cancel` cues during an active or reviewing turn still work with or without a wake word.
+
+**Local transcription requirement:**
+- When `wake_enabled = true`, DeskDive refuses to stream raw microphone PCM to remote speech endpoints (`"Wake words require local transcription"`). Pair `wake_enabled = true` with a loopback HTTP transcriber (`127.0.0.1`, `::1`, or `localhost`, such as `whisper.cpp`, `faster-whisper`, or `LocalAI` using `kind = "openai-transcribe"`).
+- If `[control.speech_eot]` is also configured with `wake_enabled = true`, its `endpoint` must likewise resolve to a loopback host (`127.0.0.1`, `::1`, or `localhost`).
+
 Under `[ui]`:
 - `locale`: `"en"`, `"zh-cn"`, `"ja"`, `"ko"`, `"es"`, `"pt-br"`, `"ru"`, `"de"`
 - `hud_style`: `"pill"`, `"companion"`, `"tray-only"`
