@@ -160,7 +160,8 @@ fn guide_mode_sees_and_points_but_never_presses() {
 
 /// A place the way C0VIBE sends it: a small box in desktop pixels with its name.
 fn place(label: &str, hold: bool) -> Value {
-    let query = json!({"bounds":{"x":300,"y":300,"width":32,"height":32},"label":label,"hold":hold});
+    let query =
+        json!({"bounds":{"x":300,"y":300,"width":32,"height":32},"label":label,"hold":hold});
     json!({"action":{"click":{"target":{"query":query.to_string()},"button":"left","count":1}}})
 }
 
