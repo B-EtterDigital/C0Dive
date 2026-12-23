@@ -549,7 +549,7 @@ impl From<&crate::config::ControlSettings> for ControlConfig {
             max_session_micro_usd: settings.max_session_micro_usd,
             deadband_px: 6.,
             double_escape_window: DOUBLE_ESCAPE_WINDOW,
-            review_timeout: Duration::from_secs(10),
+            review_timeout: Duration::from_secs(24),
             model_timeout: Duration::from_secs(settings.model_timeout_secs.unwrap_or(60)),
             capture: CaptureRequest {
                 monitor_id: settings.monitor_id.clone(),

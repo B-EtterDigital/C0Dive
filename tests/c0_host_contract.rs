@@ -158,6 +158,34 @@ fn guide_mode_sees_and_points_but_never_presses() {
     assert!(state == "ready" || state == "running", "{status}");
 }
 
+/// A place the way C0VIBE sends it: a small box in desktop pixels with its name.
+fn place(label: &str, hold: bool) -> Value {
+    let query = json!({"bounds":{"x":300,"y":300,"width":32,"height":32},"label":label,"hold":hold});
+    json!({"action":{"click":{"target":{"query":query.to_string()},"button":"left","count":1}}})
+}
+
+#[test]
+fn a_named_place_waits_for_the_owner_when_its_name_or_the_host_says_so() {
+    for (label, hold, waits) in [
+        ("Next page", false, false),
+        ("Next page", true, true),
+        ("Delete file", false, true),
+        ("Jetzt bezahlen", false, true),
+    ] {
+        let mut engine = Engine::start("standard");
+        engine.tool("desktop_observe", json!({}));
+        let reply = engine.tool("desktop_act", place(label, hold));
+        let status = &reply["result"]["structuredContent"]["status"];
+        assert_eq!(status == "reviewing", waits, "{label} hold={hold}: {reply}");
+        assert!(reply["error"].is_null(), "{reply}");
+        if waits {
+            // Nothing on the pipe can answer the card or slip past it.
+            let next = engine.tool("desktop_act", place("Next page", false));
+            assert_eq!(next["error"]["data"]["state"], "reviewing", "{next}");
+        }
+    }
+}
+
 #[test]
 fn stop_ends_the_program_and_nothing_lands_in_the_users_own_folder() {
     let mut engine = Engine::start("standard");

@@ -76,14 +76,22 @@ struct Grounder(Option<Arc<grounding::Client>>);
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ExplicitBounds {
+pub(crate) struct ExplicitBounds {
     bounds: Rect,
+    /// C0dive: what the place says, shown on the confirmation card and read by the gate.
+    #[serde(default)]
+    pub label: String,
+    /// C0dive: wait for a local click. A caller can only make a step stricter.
+    #[serde(default)]
+    pub hold: bool,
+}
+
+pub(crate) fn explicit(query: &str) -> Option<ExplicitBounds> {
+    serde_json::from_str(query).ok()
 }
 
 fn explicit_bounds(query: &str) -> Option<Rect> {
-    serde_json::from_str::<ExplicitBounds>(query)
-        .ok()
-        .map(|value| value.bounds)
+    explicit(query).map(|value| value.bounds)
 }
 
 pub(crate) fn is_explicit_query(query: &str) -> bool {

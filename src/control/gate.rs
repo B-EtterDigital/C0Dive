@@ -208,6 +208,9 @@ fn shell(text: &str) -> bool {
 }
 
 pub(super) fn destructive(label: &str) -> bool {
+    if crate::models::motor::explicit(label).is_some_and(|place| place.hold) {
+        return true;
+    }
     // These labels are often embedded in unsegmented button text.
     if [
         "删除", "刪除", "移除", "清空", "支付", "付款", "转账", "轉帳", "发送", "發送", "确认",
@@ -411,6 +414,14 @@ pub(super) fn requires_review(update: &Update) -> bool {
     }
 }
 
+/// C0dive: a place sent as a box reads as its name, any other query as itself.
+fn place_name(query: &str) -> String {
+    match crate::models::motor::explicit(query) {
+        Some(place) if !place.label.trim().is_empty() => place.label.trim().to_owned(),
+        _ => query.trim().to_owned(),
+    }
+}
+
 pub(super) fn summary(update: &Update) -> String {
     let detail = match update {
         Update::Block(block) => format!("Run {} steps", block.steps().len()),
@@ -420,11 +431,11 @@ pub(super) fn summary(update: &Update) -> String {
         Update::Ready(Action::Click {
             target: Target::Query(label),
             ..
-        }) => format!("Click {label}"),
+        }) => format!("Click {}", place_name(label)),
         Update::Ready(Action::Drag {
             to: Target::Query(label),
             ..
-        }) => format!("Drag to {label}"),
+        }) => format!("Drag to {}", place_name(label)),
         Update::SemanticAction {
             expected_effect, ..
         } if destructive(expected_effect) => expected_effect.clone(),
@@ -473,7 +484,7 @@ pub(super) fn details(
         });
     }
     let target_text = |t: &Target| match t {
-        Target::Query(q) => Some(q.trim().to_owned()).filter(|s| !s.is_empty()),
+        Target::Query(q) => Some(place_name(q)).filter(|s| !s.is_empty()),
         Target::Point(p) => Some(format!("{:.0}%, {:.0}%", p.x * 100., p.y * 100.)),
     };
     let d = match update {
