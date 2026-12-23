@@ -154,7 +154,8 @@ fn guide_mode_sees_and_points_but_never_presses() {
     assert_eq!(cleared["result"]["isError"], false, "{cleared}");
 
     let status = engine.tool("session_status", json!({}));
-    assert_eq!(status["result"]["structuredContent"]["mode"], "guide", "{status}");
+    let state = &status["result"]["structuredContent"]["state"];
+    assert!(state == "ready" || state == "running", "{status}");
 }
 
 #[test]

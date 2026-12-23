@@ -7,10 +7,7 @@ fn the_host_folder_holds_every_engine_file() {
     // SAFETY: this binary runs no other test and starts no thread before these calls.
     unsafe { std::env::set_var("C0DIVE_HOME", "/tmp/c0dive-home") };
     let root = PathBuf::from("/tmp/c0dive-home");
-    assert_eq!(
-        deskdive::config::default_config_dir(),
-        Some(root.clone())
-    );
+    assert_eq!(deskdive::config::default_config_dir(), Some(root.clone()));
     assert_eq!(
         deskdive::session::remembered_path(),
         Some(root.join("session"))
