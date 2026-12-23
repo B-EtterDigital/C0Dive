@@ -420,7 +420,7 @@ pub fn resolve() -> Outcome {
 
 /// Where the remembered answer lives, next to the credentials file.
 pub fn remembered_path() -> Option<PathBuf> {
-    Some(std::env::home_dir()?.join(".config/deskdive/session"))
+    Some(crate::config::default_config_dir()?.join("session"))
 }
 
 pub fn remembered() -> Option<Session> {

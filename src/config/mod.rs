@@ -25,6 +25,10 @@ pub use memory::{
 };
 
 pub fn default_config_dir() -> Option<PathBuf> {
+    // C0dive: a host app keeps this engine's files apart from a user's own install.
+    if let Some(root) = std::env::var_os("C0DIVE_HOME").filter(|root| !root.is_empty()) {
+        return Some(PathBuf::from(root));
+    }
     std::env::home_dir().map(|home| home.join(".config").join("deskdive"))
 }
 
