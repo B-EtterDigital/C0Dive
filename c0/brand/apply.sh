@@ -28,4 +28,9 @@ line() { # <file> <old> <new>
 line src/tray/linux.rs 'format!("DeskDive ·' 'format!("C0dive ·'
 line src/desktop/macos.rs 'for the app running DeskDive in' 'for the app running C0dive in'
 line build.rs 'VALUE \"FileDescription\", \"DeskDive\\0\"' 'VALUE \"FileDescription\", \"C0dive, based on DeskDive\\0\"'
+# The card asks a person, not an engineer (English and German; the other languages keep upstream's words).
+line src/i18n/catalog.rs '"Click ({button} x{count})"' '"Click on"'
+line src/i18n/catalog.rs '"Klick ({button} x{count})"' '"Klick auf"'
+line src/i18n/catalog.rs '"Click Confirm physically"' '"Click Confirm yourself"'
+line src/i18n/catalog.rs '"Bestätigen physisch anklicken"' '"Klick selbst auf Bestätigen"'
 echo "branded $tree"
