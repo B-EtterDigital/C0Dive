@@ -1,0 +1,84 @@
+# Builds C0dive for the Mac from one pinned commit. It publishes nothing: C0VIBE's publish.mjs checks and pins the result.
+# Actions stay off on this fork; they are on only while a build somebody asked for runs.
+name: C0dive for Mac
+
+"on":
+  push:
+    branches: [c0/mac-build]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: c0dive-mac
+
+env:
+  COMMIT: 125f164334d0253938dbd7798d77d0d038abce9a
+
+jobs:
+  tree:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: c0/build/mac.sh tree "$COMMIT" out
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: tree
+          path: out/tree.tar
+          if-no-files-found: error
+          retention-days: 3
+
+  build:
+    needs: tree
+    runs-on: macos-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [darwin-arm64, darwin-x64]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: tree
+          path: in
+      - run: c0/build/mac.sh build "${{ matrix.system }}" in/tree.tar out
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: raw-${{ matrix.system }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 7
+
+  pack:
+    needs: build
+    # One chip's build is still worth having when the other one failed.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [darwin-arm64, darwin-x64]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: raw-${{ matrix.system }}
+          path: raw
+      - run: c0/build/mac.sh pack "${{ matrix.system }}" "$COMMIT" raw out
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: c0dive-${{ matrix.system }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 14
